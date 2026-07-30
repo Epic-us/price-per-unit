@@ -2,15 +2,18 @@
  * Движок: находит карточки товаров на странице каталога, считает
  * ₽ за базовую единицу, вешает бейдж и пересортировывает выдачу.
  *
- * Принципиально не привязан к классам конкретной сети — у 5ka это
- * сгенерированные Chakra-хеши вида css-1ithg8s, они меняются от сборки
- * к сборке. Грид товаров ищется структурно: берём все «семена» (узлы с
- * ценой), поднимаемся от каждого вверх и выбираем предка, у которого
- * максимальное число прямых детей содержит ровно по одному семени.
- * Это и есть контейнер каталога, а его дети — карточки.
+ * Привязываться к классам бесполезно: у 5ka это сгенерированные Chakra-хеши
+ * (css-1ithg8s), у Перекрёстка — styled-components (sc-hKgJUU). Поэтому
+ * карточка ищется структурно.
+ *
+ * Карточка — самый внешний предок ценника, который не захватывает ценники
+ * соседей. Дальше карточки группируются по «подписи» родителя (тег + классы),
+ * а не по самому родителю: у Перекрёстка товары разложены по строкам
+ * .product-list-line по четыре штуки, и группировка по конкретному родителю
+ * нашла бы четыре товара вместо пятидесяти.
  */
 
-import { parseAmount, pricePerUnit } from './unit-parser.js';
+import { parseAmount, pricePerUnit, BASIS } from './unit-parser.js';
 import { extractPrice, extractTitle, extractAmountLabel, findPriceLeaves } from './price-parser.js';
 
 const MARK = 'ppu';
@@ -19,12 +22,25 @@ const state = {
   sort: true,
   minCards: 3,
   cards: [],
-  container: null,
+  containers: [],
+  original: null,
   win: null,
   doc: null,
 };
 
+const inDomOrder = (a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1);
+
 /* ------------------------------ поиск карточек ---------------------------- */
+
+/**
+ * Узлы, вокруг которых собирается карточка. Микроразметка точнее текста:
+ * <meta itemprop="price"> стоит один-два раза на товар, тогда как значков ₽
+ * в карточке может быть сколько угодно.
+ */
+function findSeeds(root) {
+  const micro = [...root.querySelectorAll('[itemprop="price"]')];
+  return micro.length >= state.minCards ? micro : findPriceLeaves(root);
+}
 
 function depthOf(el, root) {
   let d = 0;
@@ -33,24 +49,28 @@ function depthOf(el, root) {
 }
 
 /**
- * Узлы, вокруг которых собирается карточка. Микроразметка точнее текста:
- * <meta itemprop="price"> стоит ровно один-два раза на товар, тогда как
- * значков ₽ в карточке может быть сколько угодно.
+ * Отсев блоков, которые содержат цену, но товаром не являются.
+ *
+ * Без него побеждает не грид, а внутренний блок цен: у 5ka в карточке два
+ * ценника (акционный и зачёркнутый) в отдельных дивах, и по числу «детей с
+ * ценой» такой блок даёт вдвое больше совпадений, чем сам каталог.
+ * У товара есть картинка или ссылка; у голого блока цен — нет.
  */
-function findSeeds(root) {
-  const micro = [...root.querySelectorAll('[itemprop="price"]')];
-  return micro.length >= state.minCards ? micro : findPriceLeaves(root);
+function looksLikeProduct(el) {
+  if (el.querySelector('img, a[href]')) return true;
+  const t = (el.textContent || '').replace(/\s+/g, ' ');
+  return t.length > 20 && /[а-яё]{4}/i.test(t);
 }
 
 /**
- * @returns {{container:Element|null, cards:Element[]}}
+ * @returns {{cards:Element[], containers:Element[]}}
  */
 export function findCards(root, win) {
   const seeds = findSeeds(root);
-  if (seeds.length < state.minCards) return { container: null, cards: [] };
+  if (seeds.length < state.minCards) return { cards: [], containers: [] };
 
   // Для каждого предка запоминаем, какие его прямые дети лежат на пути
-  // хотя бы к одному семени. Сколько таких детей — столько карточек.
+  // хотя бы к одному ценнику.
   const byParent = new Map();
   for (const seed of seeds) {
     let child = seed;
@@ -61,28 +81,43 @@ export function findCards(root, win) {
     }
   }
 
-  let best = null;
+  // Группируем не по самому родителю, а по его подписи (тег + классы).
+  // У Перекрёстка товары разложены по строкам .product-list-line по четыре
+  // штуки: группировка по конкретному родителю нашла бы четыре товара
+  // вместо пятидесяти двух.
+  const bySignature = new Map();
   for (const [parent, kids] of byParent) {
-    if (kids.size < state.minCards) continue;
-    const depth = depthOf(parent, root);
-    // Больше карточек — лучше. При равенстве берём тот, что глубже:
-    // он плотнее облегает грид и не захватывает шапку со фильтрами.
-    if (!best || kids.size > best.count || (kids.size === best.count && depth > best.depth)) {
-      best = { container: parent, kids, count: kids.size, depth };
-    }
+    const cards = [...kids].filter(looksLikeProduct);
+    if (!cards.length) continue;
+    const sig = `${parent.tagName}|${String(parent.className || '')}`;
+    let g = bySignature.get(sig);
+    if (!g) bySignature.set(sig, (g = { cards: [], containers: [], depth: depthOf(parent, root) }));
+    g.cards.push(...cards);
+    g.containers.push(parent);
   }
-  if (!best) return { container: null, cards: [] };
 
-  // Порядок DOM (4 = DOCUMENT_POSITION_FOLLOWING; константа зашита числом,
-  // чтобы не зависеть от глобального Node — его нет в node.js).
-  const cards = [...best.kids].sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1));
-  return { container: best.container, cards };
+  // Больше карточек — лучше. При равенстве берём тот уровень, что выше: ниже
+  // идут цепочки одиночных обёрток вокруг каждой карточки, и если спуститься
+  // в них, в каждом «контейнере» окажется по одному товару и сортировать
+  // станет нечего.
+  let best = null;
+  for (const g of bySignature.values()) {
+    if (g.cards.length < state.minCards) continue;
+    if (!best || g.cards.length > best.cards.length ||
+        (g.cards.length === best.cards.length && g.depth < best.depth)) best = g;
+  }
+  if (!best) return { cards: [], containers: [] };
+
+  return {
+    cards: best.cards.sort(inDomOrder),
+    containers: best.containers.sort(inDomOrder),
+  };
 }
 
 /* ------------------------------- разбор карточки -------------------------- */
 
 export function analyze(card, win) {
-  const { price, source } = extractPrice(card, win);
+  const { price, source, storePerUnit } = extractPrice(card, win);
   const title = extractTitle(card);
 
   // Название приоритетнее отдельной строки с фасовкой: у товаров вроде
@@ -94,7 +129,15 @@ export function analyze(card, win) {
     if (label) amount = parseAmount(label);
   }
 
-  return { card, title, price, priceSource: source, amount, ppu: pricePerUnit(price, amount) };
+  let ppu = pricePerUnit(price, amount);
+
+  // Если фасовку разобрать не удалось, но магазин сам напечатал «₽/кг» —
+  // берём его число. Так спасаются весовые товары без указанного веса.
+  if (!ppu && storePerUnit && BASIS[storePerUnit.unit]) {
+    ppu = { value: storePerUnit.value, label: BASIS[storePerUnit.unit].label, unit: storePerUnit.unit };
+  }
+
+  return { card, title, price, priceSource: source, amount, ppu };
 }
 
 /* ---------------------------------- бейдж --------------------------------- */
@@ -131,19 +174,11 @@ function renderBadge(item, bestByUnit) {
 
 /* -------------------------------- сортировка ------------------------------ */
 
-function canUseOrder(container, win) {
-  const d = win.getComputedStyle(container).display;
-  return d === 'flex' || d === 'inline-flex' || d === 'grid' || d === 'inline-grid';
-}
-
 /**
- * Порядок сортировки.
- *
  * Сравнивать ₽/100 г с ₽/л и ₽/шт нельзя — это разные величины. Поэтому
- * товары сначала группируются по базовой единице: вперёд идёт самая
- * массовая группа в выдаче (в категории «Кофе» это вес, в «Воде» — объём),
- * за ней остальные, и уже внутри каждой группы — по возрастанию цены.
- * Товары без распознанной фасовки уходят в конец.
+ * товары сначала группируются по базовой единице: вперёд идёт самая массовая
+ * группа в выдаче (в категории «Кофе» это вес, в «Воде» — объём), за ней
+ * остальные, и уже внутри каждой группы — по возрастанию цены.
  */
 function sortOrder(items) {
   const withPpu = items.filter((i) => i.ppu);
@@ -157,37 +192,75 @@ function sortOrder(items) {
     rank.get(a.ppu.unit) - rank.get(b.ppu.unit) || a.ppu.value - b.ppu.value);
 }
 
-/**
- * Там, где контейнер flex/grid, сортируем через CSS `order` — это не трогает
- * DOM и потому переживает перерисовку React. Иначе переставляем узлы физически.
- */
-function applySort(items, container, win) {
-  const sortable = sortOrder(items);
-  const rest = items.filter((i) => !i.ppu);
-
-  if (canUseOrder(container, win)) {
-    sortable.forEach((it, idx) => { it.card.style.order = String(idx); });
-    rest.forEach((it) => { it.card.style.order = String(sortable.length + 500); });
-  } else {
-    const frag = state.doc.createDocumentFragment();
-    [...sortable, ...rest].forEach((it) => frag.appendChild(it.card));
-    container.appendChild(frag);
-  }
+function canUseOrder(container, win) {
+  const d = win.getComputedStyle(container).display;
+  return d === 'flex' || d === 'inline-flex' || d === 'grid' || d === 'inline-grid';
 }
 
-function clearSort(items) {
-  items.forEach((it) => { it.card.style.order = ''; });
+function domSequence(containers) {
+  const out = [];
+  for (const c of containers) for (const ch of c.children) out.push(ch);
+  return out;
+}
+
+function sameSequence(a, b) {
+  return a.length === b.length && a.every((el, i) => el === b[i]);
+}
+
+function applySort(items, containers, win) {
+  const desired = [...sortOrder(items), ...items.filter((i) => !i.ppu)].map((i) => i.card);
+
+  // Один контейнер и он flex/grid — хватает CSS `order`. Это не трогает DOM,
+  // поэтому перерисовка React ничего не ломает.
+  if (containers.length === 1 && canUseOrder(containers[0], win)) {
+    desired.forEach((card, idx) => { card.style.order = String(idx); });
+    return;
+  }
+
+  // Иначе карточки переставляются физически. Раскладка по строкам-обёрткам
+  // сохраняется: каждая строка получает столько карточек, сколько в ней было,
+  // иначе поедет вёрстка грида.
+  if (sameSequence(domSequence(containers), desired)) return;  // уже отсортировано
+
+  const capacity = containers.map(
+    (c) => desired.filter((card) => card.parentElement === c).length);
+
+  let k = 0;
+  containers.forEach((c, idx) => {
+    const frag = state.doc.createDocumentFragment();
+    const take = idx === containers.length - 1 ? desired.length - k : capacity[idx];
+    for (let j = 0; j < take && k < desired.length; j++, k++) frag.appendChild(desired[k]);
+    c.appendChild(frag);
+  });
+}
+
+function rememberOriginal(cards) {
+  if (state.original) return;
+  state.original = cards.map((card) => ({
+    card,
+    parent: card.parentElement,
+    next: card.nextElementSibling,
+  }));
+}
+
+function clearSort() {
+  for (const item of state.cards) item.card.style.order = '';
+  if (!state.original) return;
+  for (const { card, parent, next } of state.original) {
+    if (parent && parent.isConnected) parent.insertBefore(card, next && next.isConnected ? next : null);
+  }
 }
 
 /* ---------------------------------- прогон -------------------------------- */
 
 export function run() {
-  const { container, cards } = findCards(state.doc.body, state.win);
-  if (!container) {
+  const { cards, containers } = findCards(state.doc.body, state.win);
+  if (!cards.length) {
     updatePanel({ total: 0, parsed: 0 });
     return { total: 0, parsed: 0 };
   }
-  state.container = container;
+  state.containers = containers;
+  rememberOriginal(cards);
 
   const items = cards.map((c) => analyze(c, state.win));
   const parsed = items.filter((i) => i.ppu);
@@ -199,10 +272,11 @@ export function run() {
   }
 
   items.forEach((i) => renderBadge(i, bestByUnit));
-  if (state.sort) applySort(items, container, state.win);
-  else clearSort(items);
-
   state.cards = items;
+
+  if (state.sort) applySort(items, containers, state.win);
+  else clearSort();
+
   const stats = { total: items.length, parsed: parsed.length };
   updatePanel(stats);
   return stats;
@@ -247,6 +321,7 @@ function updatePanel(stats) {
 export function start(win = window, opts = {}) {
   state.win = win;
   state.doc = win.document;
+  state.original = null;
   Object.assign(state, opts);
 
   let timer = null;
