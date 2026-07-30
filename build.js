@@ -7,6 +7,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CSS as cssText } from './core/annotator.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
@@ -86,16 +87,24 @@ mkdirSync(join(root, 'extension'), { recursive: true });
 writeFileSync(join(root, 'dist/price-per-unit.user.js'), userscript);
 writeFileSync(join(root, 'extension/content.js'), contentScript);
 
+const ICONS = { 16: 'icons/icon16.png', 48: 'icons/icon48.png', 128: 'icons/icon128.png' };
+
 writeFileSync(join(root, 'extension/manifest.json'), JSON.stringify({
   manifest_version: 3,
   name: 'Цена за единицу',
   version: VERSION,
   description: 'Показывает ₽ за 100 г / литр / штуку и сортирует каталог по удельной цене.',
+  icons: ICONS,
   content_scripts: [{
     matches: MATCHES,
     js: ['content.js'],
+    css: ['styles.css'],
     run_at: 'document_idle',
   }],
 }, null, 2) + '\n');
+
+// Стили в отдельном файле: браузер применит их до того, как отработает
+// скрипт, и бейджи не мигнут неоформленными.
+writeFileSync(join(root, 'extension/styles.css'), cssText);
 
 console.log(`собрано v${VERSION}: dist/price-per-unit.user.js, extension/`);

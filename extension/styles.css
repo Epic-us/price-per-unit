@@ -1,0 +1,24 @@
+
+.ppu-badge{
+  position:absolute; top:6px; left:6px; z-index:20;
+  background:#1f2933; color:#fff; font:600 11px/1.4 system-ui,-apple-system,sans-serif;
+  padding:3px 6px; border-radius:6px; pointer-events:none; letter-spacing:.2px;
+  box-shadow:0 1px 3px rgba(0,0,0,.3); white-space:nowrap;
+}
+.ppu-badge[data-best="1"]{ background:#12855a; }
+.ppu-panel{
+  position:fixed; right:12px; bottom:12px; z-index:2147483000;
+  background:#fff; color:#1f2933; border:1px solid #d6dde3; border-radius:10px;
+  padding:10px 12px; min-width:190px; font:13px/1.5 system-ui,-apple-system,sans-serif;
+  box-shadow:0 6px 20px rgba(0,0,0,.18);
+}
+.ppu-panel__row{ display:flex; align-items:center; gap:6px; justify-content:space-between; }
+.ppu-panel__toggle{ margin-top:6px; justify-content:flex-start; cursor:pointer; }
+.ppu-panel__close{
+  border:0; background:transparent; font-size:18px; line-height:1; cursor:pointer; color:#7b8794;
+}
+.ppu-panel__stats{ margin-top:6px; color:#7b8794; font-size:12px; }
+@media (prefers-color-scheme: dark){
+  .ppu-panel{ background:#1f2933; color:#e4e7eb; border-color:#3e4c59; }
+  .ppu-panel__stats{ color:#9aa5b1; }
+}
