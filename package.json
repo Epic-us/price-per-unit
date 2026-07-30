@@ -1,0 +1,16 @@
+{
+  "name": "price-per-unit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Показывает цену за 100 г / литр / штуку в каталогах Пятёрочки, Перекрёстка и Яндекс Еды и сортирует выдачу по удельной цене",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test",
+    "check": "node build.js && node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

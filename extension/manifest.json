@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Цена за единицу",
+  "version": "0.1.0",
+  "description": "Показывает ₽ за 100 г / литр / штуку и сортирует каталог по удельной цене.",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://5ka.ru/*",
+        "https://*.5ka.ru/*",
+        "https://www.perekrestok.ru/*",
+        "https://eda.yandex.ru/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
