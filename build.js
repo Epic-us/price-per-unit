@@ -22,6 +22,12 @@ const MATCHES = [
   'https://eda.yandex.ru/*',
 ];
 
+// Прямая ссылка на собранный скрипт в репозитории. Благодаря ей установка на
+// любом компьютере — это открыть один адрес, а не копировать файлы; плюс
+// Tampermonkey сам подтягивает обновления, когда версия в package.json растёт.
+const REPO = 'https://github.com/Epic-us/price-per-unit';
+const RAW = 'https://raw.githubusercontent.com/Epic-us/price-per-unit/main/dist/price-per-unit.user.js';
+
 function flatten() {
   return MODULES.map((rel) => {
     const src = readFileSync(join(root, rel), 'utf8');
@@ -62,6 +68,9 @@ const userscript = `// ==UserScript==
 // @description  Показывает ₽ за 100 г / литр / штуку рядом с каждым товаром и сортирует выдачу по удельной цене
 // @author       Epic-us
 // @license      MIT
+// @homepageURL  ${REPO}
+// @downloadURL  ${RAW}
+// @updateURL    ${RAW}
 ${MATCHES.map((m) => `// @match        ${m}`).join('\n')}
 // @run-at       document-idle
 // @grant        none

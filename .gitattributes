@@ -1,0 +1,7 @@
+# Файлы правятся и с Windows, и из Linux-песочницы. Без этого git каждый раз
+# ругается «LF will be replaced by CRLF» и норовит переписать весь файл целиком,
+# из-за чего в diff попадают строки, которых никто не трогал.
+* text=auto eol=lf
+
+*.png binary
+*.zip binary

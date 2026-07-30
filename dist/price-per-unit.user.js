@@ -5,6 +5,9 @@
 // @description  Показывает ₽ за 100 г / литр / штуку рядом с каждым товаром и сортирует выдачу по удельной цене
 // @author       Epic-us
 // @license      MIT
+// @homepageURL  https://github.com/Epic-us/price-per-unit
+// @downloadURL  https://raw.githubusercontent.com/Epic-us/price-per-unit/main/dist/price-per-unit.user.js
+// @updateURL    https://raw.githubusercontent.com/Epic-us/price-per-unit/main/dist/price-per-unit.user.js
 // @match        https://5ka.ru/*
 // @match        https://*.5ka.ru/*
 // @match        https://www.perekrestok.ru/*
